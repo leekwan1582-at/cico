@@ -90,8 +90,14 @@ Please respond STRICTLY in JSON format with exactly the following keys:
 }`;
 
   try {
+    const timeoutMs = process.env.GEMINI_TIMEOUT_MS
+      ? parseInt(process.env.GEMINI_TIMEOUT_MS, 10)
+      : 30000;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000); // 12s timeout
+    const timeoutId = setTimeout(
+      () => controller.abort(new Error(`Gemini request timed out after ${timeoutMs}ms`)),
+      timeoutMs
+    );
 
     const resp = await fetch(url, {
       method: "POST",

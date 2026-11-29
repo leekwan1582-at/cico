@@ -345,7 +345,7 @@ async function performCoinAnalysis({ assetId, exchangeId = 1, userId }) {
         },
     };
 
-    // Perform AI Market Analysis via Gemini API (if key configured; falls back gracefully)
+    // Perform AI Market Analysis via Gemini API (if key configured; falls back gracefully to deterministic synthesis)
     let aiCommentary = null;
     try {
         aiCommentary = await geminiService.generateAiMarketCommentary({
@@ -365,12 +365,24 @@ async function performCoinAnalysis({ assetId, exchangeId = 1, userId }) {
             suggestedStopLoss,
             scorecardDetails,
         });
-
-        if (aiCommentary && aiCommentary.executiveSummary) {
-            summaryText = `${summaryText}\n\n🤖 **AI Analyst Commentary (${aiCommentary.modelUsed})**:\n${aiCommentary.executiveSummary}`;
-        }
     } catch (aiErr) {
         console.warn("Notice: Gemini analysis synthesis skipped:", aiErr.message);
+    }
+
+    if (!aiCommentary) {
+        aiCommentary = {
+            executiveSummary: `Quantitative multi-factor analysis rates ${asset.symbol} as ${overallSignal.replace("_", " ")} (${overallScore}/100) with ${riskLevel} risk.`,
+            scorecardSummary: `Technicals (${technicalScore}/100, 55% weight), Sentiment (${sentimentScore}/100, 30% weight), and 200W SMA Macro Floor alignment (15% weight).`,
+            bullScenario: `Sustained daily close above $${(resistancePrice || currentPrice * 1.05).toLocaleString()} with RSI (${rsi14 ?? "N/A"}) holding bullish momentum opens upside continuation.`,
+            bearScenario: `Break below support at $${(supportPrice || currentPrice * 0.95).toLocaleString()} invalidates near-term structure; consider defensive stop-loss near $${(suggestedStopLoss || currentPrice * 0.92).toLocaleString()}.`,
+            recommendation: sma200wEval.isAtOrBelow200w
+                ? `Accumulate spot positions near the 200-Week SMA generational floor ($${Number(sma200wEval.sma200w).toLocaleString()}).`
+                : `Configure price alerts at support ($${(supportPrice || currentPrice * 0.95).toLocaleString()}) and 200W SMA ($${sma200wEval.sma200w ? Number(sma200wEval.sma200w).toLocaleString() : "Macro Floor"}).`,
+            modelUsed: "Quantitative Engine (Deterministic Fallback)",
+            isAiGenerated: false,
+        };
+    } else if (aiCommentary.executiveSummary) {
+        summaryText = `${summaryText}\n\n🤖 **AI Analyst Commentary (${aiCommentary.modelUsed})**:\n${aiCommentary.executiveSummary}`;
     }
 
     // Buy Option Structure for UI & API consumers

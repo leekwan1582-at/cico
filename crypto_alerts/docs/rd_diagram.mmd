@@ -1,0 +1,162 @@
+erDiagram
+    users ||--o{ price_alerts : "creates"
+    users ||--o{ user_watchlist : "curates"
+    users ||--o| user_notification_preferences : "configures"
+    users ||--o{ notification_log : "receives"
+    users ||--o{ api_tokens : "generates"
+    users ||--o{ asset_analysis_reports : "requests"
+
+    assets ||--o{ price_alerts : "monitored_in"
+    assets ||--o{ asset_ohlcv : "has_candles"
+    assets ||--o{ user_watchlist : "tracked_in"
+    assets ||--o{ asset_analysis_reports : "analyzed_in"
+
+    exchanges ||--o{ price_alerts : "priced_on"
+    exchanges ||--o{ asset_ohlcv : "recorded_on"
+
+    price_alerts ||--o{ alert_events : "generates_audit"
+    price_alerts ||--o{ notification_log : "triggers_dispatch"
+
+    users {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        VARCHAR(50) username "NOT NULL, UNIQUE"
+        VARCHAR(100) email "NOT NULL, UNIQUE"
+        VARCHAR(255) password_hash "NOT NULL (PBKDF2/scrypt)"
+        VARCHAR(64) password_salt "NOT NULL (16-byte hex)"
+        ENUM role "NOT NULL, DEFAULT 'TRADER' ('ADMIN' | 'TRADER')"
+        BOOLEAN must_change_password "NOT NULL, DEFAULT FALSE"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+    }
+
+    exchanges {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        VARCHAR(30) ccxt_id "NOT NULL, UNIQUE"
+        VARCHAR(50) display_name "NOT NULL"
+        BOOLEAN is_active "DEFAULT TRUE"
+        INT_UNSIGNED priority_order "DEFAULT 1"
+    }
+
+    assets {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        VARCHAR(20) symbol "NOT NULL, UNIQUE (e.g. BTC/USDT)"
+        VARCHAR(50) name "NOT NULL"
+        DECIMAL(18_8) last_d1_close "DEFAULT 0.0"
+        DECIMAL(18_8) prev_d1_close "DEFAULT 0.0"
+        DECIMAL(8_4) change_24h_pct "DEFAULT 0.0"
+        DATETIME last_updated "DEFAULT CURRENT_TIMESTAMP"
+    }
+
+    price_alerts {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED user_id FK "NOT NULL"
+        INT_UNSIGNED asset_id FK "NOT NULL"
+        INT_UNSIGNED exchange_id FK "NOT NULL"
+        DECIMAL(18_8) target_price "NOT NULL"
+        DECIMAL(18_8) reference_baseline "NULL (entry baseline price)"
+        DECIMAL(18_8) peak_price "NULL (high watermark)"
+        VARCHAR(40) condition_type "NOT NULL"
+        VARCHAR(30) condition_metric "NOT NULL, DEFAULT 'PRICE'"
+        BOOLEAN is_triggered "DEFAULT FALSE"
+        VARCHAR(20) notification_channel "NOT NULL, DEFAULT 'IN_APP'"
+        VARCHAR(255) recipient_target "NULL (encrypted at rest)"
+        DATETIME triggered_at "NULL"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+    }
+
+    asset_ohlcv {
+        BIGINT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED asset_id FK "NOT NULL"
+        INT_UNSIGNED exchange_id FK "NOT NULL"
+        VARCHAR(10) timeframe "NOT NULL, DEFAULT '1d' ('1h' | '4h' | '1d' | '1w')"
+        DATETIME candle_time "NOT NULL"
+        DECIMAL(18_8) open_price "NOT NULL"
+        DECIMAL(18_8) high_price "NOT NULL"
+        DECIMAL(18_8) low_price "NOT NULL"
+        DECIMAL(18_8) close_price "NOT NULL"
+        DECIMAL(24_8) volume "DEFAULT 0.0"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+        DATETIME updated_at "DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+    }
+
+    user_watchlist {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED user_id FK "NOT NULL"
+        INT_UNSIGNED asset_id FK "NOT NULL"
+        INT_UNSIGNED sort_order "DEFAULT 0"
+        BOOLEAN is_pinned "DEFAULT FALSE"
+        DECIMAL(18_8) holding_qty "NULL (portfolio units)"
+        DECIMAL(18_8) avg_cost "NULL (cost basis per unit)"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+    }
+
+    alert_events {
+        BIGINT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED alert_id FK "NOT NULL"
+        ENUM event_type "NOT NULL ('CREATED' | 'TRIGGERED' | 'RE-ARMED' | 'NOTIFIED' | 'FAILED')"
+        DECIMAL(18_8) price_at_event "NULL"
+        DECIMAL(18_8) metric_value "NULL"
+        VARCHAR(255) message "NULL"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+    }
+
+    user_notification_preferences {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED user_id FK "NOT NULL, UNIQUE"
+        VARCHAR(20) default_channel "DEFAULT 'IN_APP'"
+        VARCHAR(500) telegram_target "NULL (encrypted)"
+        VARCHAR(500) discord_target "NULL (encrypted)"
+        VARCHAR(255) email_target "NULL"
+        BOOLEAN quiet_hours_enabled "DEFAULT FALSE"
+        TIME quiet_hours_start "DEFAULT '22:00:00'"
+        TIME quiet_hours_end "DEFAULT '07:00:00'"
+        VARCHAR(50) timezone "DEFAULT 'Asia/Singapore'"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+        DATETIME updated_at "DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+    }
+
+    notification_log {
+        BIGINT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED alert_id FK "NULL"
+        INT_UNSIGNED user_id FK "NOT NULL"
+        VARCHAR(20) channel "NOT NULL"
+        VARCHAR(500) recipient_target "NULL (masked/encrypted)"
+        ENUM status "NOT NULL ('PENDING' | 'SENT' | 'FAILED' | 'RETRYING' | 'SUPPRESSED')"
+        INT_UNSIGNED attempt_count "DEFAULT 0"
+        INT_UNSIGNED max_attempts "DEFAULT 3"
+        DATETIME next_retry_at "NULL"
+        TEXT last_error "NULL"
+        TEXT message_payload "NULL"
+        DATETIME sent_at "NULL"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+    }
+
+    api_tokens {
+        INT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED user_id FK "NOT NULL"
+        VARCHAR(100) name "NOT NULL (e.g. Trading Bot Script)"
+        VARCHAR(16) token_prefix "NOT NULL (e.g. cpat_a1b2c3d4)"
+        VARCHAR(64) token_hash "NOT NULL (SHA-256)"
+        VARCHAR(255) scopes "NOT NULL, DEFAULT 'read:alerts'"
+        DATETIME last_used_at "NULL"
+        DATETIME expires_at "NULL"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+    }
+
+    asset_analysis_reports {
+        BIGINT_UNSIGNED id PK "AUTO_INCREMENT"
+        INT_UNSIGNED asset_id FK "NOT NULL"
+        INT_UNSIGNED user_id FK "NOT NULL"
+        INT_UNSIGNED overall_score "NOT NULL (0-100)"
+        ENUM overall_signal "NOT NULL ('STRONG_BUY' | 'BUY' | 'NEUTRAL' | 'SELL' | 'STRONG_SELL')"
+        INT_UNSIGNED technical_score "NOT NULL (0-100)"
+        INT_UNSIGNED sentiment_score "NOT NULL (0-100)"
+        ENUM risk_level "NOT NULL ('LOW' | 'MODERATE' | 'HIGH' | 'EXTREME')"
+        DECIMAL(18_8) sma_200w "NULL"
+        BOOLEAN is_below_200w_sma "NOT NULL, DEFAULT FALSE"
+        DECIMAL(18_8) support_price "NULL"
+        DECIMAL(18_8) resistance_price "NULL"
+        DECIMAL(18_8) stop_loss_price "NULL"
+        TEXT summary_text "NOT NULL"
+        LONGTEXT metrics_json "NOT NULL (computed indicators & buyOption)"
+        DATETIME created_at "DEFAULT CURRENT_TIMESTAMP"
+    }

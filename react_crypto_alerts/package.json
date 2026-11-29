@@ -1,0 +1,23 @@
+{
+  "name": "react_crypto_alerts",
+  "version": "1.0.0",
+  "description": "React 19 + Express 5 Monorepo for Crypto Daily Alerts & Market Intelligence Platform",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -n \"server,client\" -c \"blue,green\" \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "dev:backend": "npm --prefix server run dev",
+    "dev:frontend": "npm --prefix client run dev",
+    "start": "npm --prefix server start",
+    "test:server": "npm --prefix server test",
+    "test:client": "npm --prefix client run test:run",
+    "test": "npm --prefix server test && npm --prefix client run test:run",
+    "lint": "npm --prefix client run lint",
+    "build": "npm --prefix client run build",
+    "seed": "npm --prefix server run seed"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
