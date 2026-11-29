@@ -87,6 +87,40 @@ export const priceFlashMapAtom = atom({});
 /** Adaptive theme mode ('dark' | 'light' | 'auto') */
 export const themeAtom = atom(readStorageString('theme', 'dark'));
 
+/** Gunbot Quant (GQ) strategy definitions & parameter schemas */
+export const strategiesCatalogAtom = atom([]);
+
+/** User-saved Gunbot Quant strategy presets */
+export const savedStrategiesAtom = atom([]);
+
+/** Active backtest & strategy simulation configuration */
+export const activeBacktestConfigAtom = atom({
+  scope: 'SINGLE_PAIR',
+  asset_id: 1,
+  exchange_id: 1,
+  timeframe: '1d',
+  lookback_candles: 180,
+  initial_capital: 10000,
+  position_size_pct: 25,
+  fee_pct: 0.1,
+  slippage_pct: 0.05,
+  strategy_code: 'SPOT_GRID_ADVANCED',
+  take_profit_pct: 6.0,
+  stop_loss_pct: 3.5,
+  trailing_stop_pct: 0,
+  params: {
+    grid_step_pct: 2.0,
+    max_buy_count: 5,
+    dca_multiplier: 1.25,
+  },
+});
+
+/** Latest single-strategy or batch-watchlist simulation output */
+export const backtestResultAtom = atom(null);
+
+/** Side-by-side multi-strategy comparison results on identical candles & capital */
+export const comparisonResultsAtom = atom([]);
+
 // ==========================================
 // 2. Derived Read-Only Atoms
 // ==========================================

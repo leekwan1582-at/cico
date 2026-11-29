@@ -263,4 +263,43 @@ export async function fetchOpenApiSpec() {
   return data;
 }
 
+// ==========================================
+// 8. Gunbot Quant (GQ) Strategies & Backtesting
+// ==========================================
+
+export async function fetchStrategiesCatalog() {
+  const { data } = await apiClient.get('/strategies/catalog');
+  return data;
+}
+
+export async function fetchSavedStrategies() {
+  const { data } = await apiClient.get('/strategies');
+  return data;
+}
+
+export async function saveStrategyPreset(payload) {
+  const { data } = await apiClient.post('/strategies', payload);
+  return data;
+}
+
+export async function deleteStrategyPreset(strategyId) {
+  const { data } = await apiClient.delete(`/strategies/${strategyId}`);
+  return data;
+}
+
+export async function runBacktest(payload) {
+  const { data } = await apiClient.post('/backtest/run', payload);
+  return data;
+}
+
+export async function compareBacktestStrategies(payload) {
+  const { data } = await apiClient.post('/backtest/compare', payload);
+  return data;
+}
+
+export async function fetchBacktestHistory() {
+  const { data } = await apiClient.get('/backtest/history');
+  return data;
+}
+
 export default apiClient;
