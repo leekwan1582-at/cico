@@ -18,6 +18,7 @@ import RegisterPage from './pages/RegisterPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
 import ReportPrintPage from './pages/ReportPrintPage.jsx';
 import ApiDocsPage from './pages/ApiDocsPage.jsx';
+import BacktestPage from './pages/BacktestPage.jsx';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useAtom(currentUserAtom);
@@ -73,6 +74,7 @@ export default function App() {
         <Route path="/profile" component={ProfilePage} />
         <Route path="/reports/:id/print" component={ReportPrintPage} />
         <Route path="/api-docs" component={ApiDocsPage} />
+        <Route path="/backtest" component={BacktestPage} />
         <Route path="/" component={DashboardPage} />
         <Route>
           <div className="container py-5 text-center">

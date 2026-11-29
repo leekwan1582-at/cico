@@ -387,6 +387,16 @@ export default function Navbar({
                     <span>Watchlist</span>
                   </button>
 
+                  {/* Gunbot Quant Backtest Lab Link */}
+                  <Link
+                    href="/backtest"
+                    className="btn btn-outline-warning btn-sm fw-semibold d-flex align-items-center justify-content-center gap-1 shadow-sm text-decoration-none"
+                    title="Open Gunbot Quant Strategy & Backtesting Lab"
+                  >
+                    <span>🧪</span>
+                    <span>Backtest</span>
+                  </Link>
+
                   {/* System Health Button */}
                   <button
                     type="button"

@@ -19,6 +19,7 @@ const notificationService = require("../services/notificationService");
 const sseService = require("../services/sseService");
 const tokenService = require("../services/tokenService");
 const analysisService = require("../services/analysisService");
+const backtestService = require("../services/backtestService");
 const { requireAuth, requireRole, requireAdmin, requireScope, optionalAuth, sanitizeRedirectUrl } = require("../middleware/authMiddleware");
 
 /**
@@ -2990,6 +2991,297 @@ router.get("/reports/:id/print", optionalAuth, async (req, res, next) => {
       }
     });
   } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// Gunbot Quant (GQ) Strategy & Backtesting Engine REST API (Phase 1)
+// ============================================================================
+
+/**
+ * Route: GET /api/strategies/catalog
+ * @description Returns the Gunbot Quant strategy definitions and default parameters.
+ */
+router.get("/api/strategies/catalog", requireAuth, (req, res) => {
+  return res.json({
+    success: true,
+    strategies: backtestService.STRATEGIES_CATALOG,
+  });
+});
+
+/**
+ * Route: GET /api/strategies
+ * @description Lists saved strategy presets for the authenticated user.
+ */
+router.get("/api/strategies", requireAuth, async (req, res, next) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, user_id, name, strategy_code, timeframe, params_json, is_default, created_at
+       FROM trading_strategies
+       WHERE user_id = ?
+       ORDER BY created_at DESC`,
+      [req.user.id]
+    );
+    const strategies = (rows || []).map((r) => {
+      let params = {};
+      try {
+        params = JSON.parse(r.params_json || "{}");
+      } catch {
+        params = {};
+      }
+      return {
+        id: r.id,
+        name: r.name,
+        strategy_code: r.strategy_code,
+        timeframe: r.timeframe,
+        params,
+        created_at: r.created_at,
+      };
+    });
+    return res.json({ success: true, strategies });
+  } catch (err) {
+    if (err.code === "ER_NO_SUCH_TABLE") {
+      return res.json({ success: true, strategies: [] });
+    }
+    next(err);
+  }
+});
+
+/**
+ * Route: POST /api/strategies
+ * @description Saves a new Gunbot Quant strategy preset for the authenticated user.
+ */
+router.post("/api/strategies", requireAuth, async (req, res, next) => {
+  try {
+    const { name, strategy_code, timeframe = "1d", params = {} } = req.body || {};
+    if (!name || !strategy_code) {
+      return res.status(400).json({
+        success: false,
+        error: "Strategy name and strategy_code are required.",
+      });
+    }
+    const validTf = ["1h", "4h", "1d", "1w"].includes(timeframe) ? timeframe : "1d";
+    const [result] = await pool.query(
+      `INSERT INTO trading_strategies (user_id, name, strategy_code, timeframe, params_json)
+       VALUES (?, ?, ?, ?, ?)`,
+      [req.user.id, String(name).trim().slice(0, 100), String(strategy_code).trim(), validTf, JSON.stringify(params)]
+    );
+
+    return res.status(201).json({
+      success: true,
+      strategy: {
+        id: result.insertId,
+        name: String(name).trim().slice(0, 100),
+        strategy_code: String(strategy_code).trim(),
+        timeframe: validTf,
+        params,
+        created_at: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Route: DELETE /api/strategies/:id
+ * @description Deletes a saved strategy preset owned by the authenticated user (IDOR safe).
+ */
+router.delete("/api/strategies/:id", requireAuth, async (req, res, next) => {
+  try {
+    const strategyId = parseInt(req.params.id, 10);
+    if (isNaN(strategyId) || strategyId <= 0) {
+      return res.status(400).json({ success: false, error: "Invalid strategy ID" });
+    }
+    const [result] = await pool.query(
+      "DELETE FROM trading_strategies WHERE id = ? AND user_id = ?",
+      [strategyId, req.user.id]
+    );
+    if (!result || result.affectedRows === 0) {
+      return res.status(404).json({ success: false, error: "Strategy preset not found" });
+    }
+    return res.json({ success: true, message: "Strategy preset deleted" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Helper: Fetches historical OHLCV candles from `asset_ohlcv` for backtesting.
+ */
+async function loadBacktestCandles(assetId, exchangeId, timeframe, lookback) {
+  const validTf = ["1h", "4h", "1d", "1w"].includes(timeframe) ? timeframe : "1d";
+  const limit = Math.min(500, Math.max(30, parseInt(lookback, 10) || 180));
+  const [rows] = await pool.query(
+    `SELECT candle_time, open_price, high_price, low_price, close_price, volume
+     FROM asset_ohlcv
+     WHERE asset_id = ? AND exchange_id = ? AND timeframe = ?
+     ORDER BY candle_time DESC
+     LIMIT ?`,
+    [assetId, exchangeId, validTf, limit]
+  );
+  return (rows || []).reverse();
+}
+
+/**
+ * Route: POST /api/backtest/run
+ * @description Runs a Gunbot Quant backtest simulation (single pair or batch watchlist) and returns
+ * KPI metrics, equity curve, drawdown series, trade fills, and Gemini AI strategy commentary.
+ */
+router.post("/api/backtest/run", requireAuth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const scope = body.scope === "WATCHLIST_BATCH" ? "WATCHLIST_BATCH" : "SINGLE_PAIR";
+    const exchangeId = parseInt(body.exchange_id, 10) || 1;
+    const timeframe = ["15m", "1h", "4h", "1d", "1w"].includes(body.timeframe) ? body.timeframe : "1d";
+    const dbTimeframe = timeframe === "15m" ? "1h" : timeframe;
+    const lookback = Math.min(500, Math.max(30, parseInt(body.lookback_candles, 10) || 180));
+
+    if (scope === "WATCHLIST_BATCH") {
+      const [watchlistAssets] = await pool.query(
+        `SELECT a.id, a.symbol, a.name, a.last_d1_close
+         FROM user_watchlist uw
+         JOIN assets a ON uw.asset_id = a.id
+         WHERE uw.user_id = ?
+         ORDER BY uw.sort_order ASC, a.id ASC`,
+        [req.user.id]
+      );
+      const targetAssets = watchlistAssets && watchlistAssets.length > 0
+        ? watchlistAssets
+        : (await pool.query("SELECT id, symbol, name, last_d1_close FROM assets ORDER BY id ASC LIMIT 5"))[0];
+
+      const batchResults = [];
+      for (const ast of targetAssets) {
+        const candles = await loadBacktestCandles(ast.id, exchangeId, timeframe, lookback);
+        const sim = backtestService.simulateSingleAssetBacktest(body, ast, candles);
+        batchResults.push(sim);
+      }
+
+      const primary = batchResults[0];
+      const avgRoi =
+        batchResults.reduce((acc, r) => acc + r.metrics.netRoiPct, 0) / Math.max(1, batchResults.length);
+      const avgWin =
+        batchResults.reduce((acc, r) => acc + r.metrics.winRatePct, 0) / Math.max(1, batchResults.length);
+
+      const aggregateResult = {
+        ...primary,
+        symbol: `Watchlist Batch (${batchResults.length} Pairs)`,
+        batchSummary: batchResults.map((r) => ({
+          symbol: r.symbol,
+          ...r.metrics,
+        })),
+        metrics: {
+          ...primary.metrics,
+          netRoiPct: Number(avgRoi.toFixed(2)),
+          winRatePct: Number(avgWin.toFixed(1)),
+          totalTrades: batchResults.reduce((acc, r) => acc + r.metrics.totalTrades, 0),
+          totalFeesUsd: Number(
+            batchResults.reduce((acc, r) => acc + r.metrics.totalFeesUsd, 0).toFixed(2)
+          ),
+        },
+      };
+      aggregateResult.aiComparison = await backtestService.analyzeBacktestWithAI(aggregateResult);
+      return res.json({ success: true, result: aggregateResult });
+    }
+
+    const assetId = parseInt(body.asset_id, 10) || 1;
+    const [assetRows] = await pool.query(
+      "SELECT id, symbol, name, last_d1_close FROM assets WHERE id = ?",
+      [assetId]
+    );
+    const asset = assetRows?.[0] || { id: assetId, symbol: "BTC/USDT", name: "Bitcoin", last_d1_close: 95000 };
+    const candles = await loadBacktestCandles(asset.id, exchangeId, timeframe, lookback);
+
+    const simResult = backtestService.simulateSingleAssetBacktest(body, asset, candles);
+    simResult.aiComparison = await backtestService.analyzeBacktestWithAI(simResult);
+
+    // Best-effort persistence into backtest_runs
+    try {
+      await pool.query(
+        `INSERT INTO backtest_runs
+          (user_id, asset_id, exchange_id, scope, strategy_code, timeframe, initial_capital,
+           net_roi_pct, max_drawdown_pct, win_rate_pct, profit_factor, sharpe_ratio, total_trades, summary_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user.id,
+          asset.id,
+          exchangeId,
+          scope,
+          simResult.strategyCode,
+          dbTimeframe,
+          simResult.metrics.initialCapital,
+          simResult.metrics.netRoiPct,
+          simResult.metrics.maxDrawdownPct,
+          simResult.metrics.winRatePct,
+          simResult.metrics.profitFactor,
+          simResult.metrics.sharpeRatio,
+          simResult.metrics.totalTrades,
+          JSON.stringify(simResult.metrics),
+        ]
+      );
+    } catch {
+      // Ignore if migration 016 hasn't been executed on older DB instances
+    }
+
+    return res.json({ success: true, result: simResult });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Route: POST /api/backtest/compare
+ * @description Runs 2-4 Gunbot Quant strategies on identical OHLCV candles and starting capital
+ * for side-by-side performance comparison.
+ */
+router.post("/api/backtest/compare", requireAuth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const assetId = parseInt(body.asset_id, 10) || 1;
+    const exchangeId = parseInt(body.exchange_id, 10) || 1;
+    const timeframe = ["1h", "4h", "1d", "1w"].includes(body.timeframe) ? body.timeframe : "1d";
+    const lookback = Math.min(500, Math.max(30, parseInt(body.lookback_candles, 10) || 180));
+
+    const [assetRows] = await pool.query(
+      "SELECT id, symbol, name, last_d1_close FROM assets WHERE id = ?",
+      [assetId]
+    );
+    const asset = assetRows?.[0] || { id: assetId, symbol: "BTC/USDT", name: "Bitcoin", last_d1_close: 95000 };
+    const candles = await loadBacktestCandles(asset.id, exchangeId, timeframe, lookback);
+
+    const results = backtestService.compareStrategies(
+      body,
+      asset,
+      candles,
+      body.strategy_codes
+    );
+    return res.json({ success: true, results });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Route: GET /api/backtest/history
+ * @description Returns recent backtest simulation runs for the authenticated user.
+ */
+router.get("/api/backtest/history", requireAuth, async (req, res, next) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT br.*, a.symbol AS asset_symbol
+       FROM backtest_runs br
+       LEFT JOIN assets a ON br.asset_id = a.id
+       WHERE br.user_id = ?
+       ORDER BY br.created_at DESC
+       LIMIT 20`,
+      [req.user.id]
+    );
+    return res.json({ success: true, history: rows || [] });
+  } catch (err) {
+    if (err.code === "ER_NO_SUCH_TABLE") {
+      return res.json({ success: true, history: [] });
+    }
     next(err);
   }
 });

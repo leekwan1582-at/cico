@@ -512,6 +512,757 @@ function evaluate200WSMA(weeklyClosePrices, currentPrice) {
   return result;
 }
 
+/**
+ * Computes rolling Simple Moving Average (SMA) series.
+ *
+ * @param {Array<number>} values - Chronological numbers.
+ * @param {number} period - SMA lookback period.
+ * @returns {Array<number|null>}
+ */
+function calculateRollingSMA(values, period) {
+  if (!Array.isArray(values) || values.length === 0 || period <= 0) {
+    return [];
+  }
+  const out = new Array(values.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) {
+    sum += Number(values[i]) || 0;
+    if (i >= period) {
+      sum -= Number(values[i - period]) || 0;
+    }
+    if (i >= period - 1) {
+      out[i] = sum / period;
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes rolling Wilder RSI series.
+ *
+ * @param {Array<number>} closePrices - Chronological closing prices.
+ * @param {number} [period=14] - RSI period.
+ * @returns {Array<number|null>}
+ */
+function calculateRollingRSI(closePrices, period = 14) {
+  if (!Array.isArray(closePrices) || closePrices.length === 0) return [];
+  const out = new Array(closePrices.length).fill(null);
+  if (closePrices.length < period + 1) return out;
+
+  let totalGain = 0;
+  let totalLoss = 0;
+  for (let i = 1; i <= period; i++) {
+    const diff = closePrices[i] - closePrices[i - 1];
+    if (diff > 0) totalGain += diff;
+    else totalLoss += Math.abs(diff);
+  }
+
+  let avgGain = totalGain / period;
+  let avgLoss = totalLoss / period;
+  out[period] = avgLoss === 0 ? 100 : avgGain === 0 ? 0 : Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(2));
+
+  for (let i = period + 1; i < closePrices.length; i++) {
+    const diff = closePrices[i] - closePrices[i - 1];
+    const gain = diff > 0 ? diff : 0;
+    const loss = diff < 0 ? Math.abs(diff) : 0;
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+
+    if (avgLoss === 0) out[i] = 100;
+    else if (avgGain === 0) out[i] = 0;
+    else out[i] = Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(2));
+  }
+
+  return out;
+}
+
+/**
+ * Computes rolling MACD (macdLine, signalLine, histogram) series.
+ *
+ * @param {Array<number>} closePrices - Chronological closing prices.
+ * @param {number} [fastPeriod=12]
+ * @param {number} [slowPeriod=26]
+ * @param {number} [signalPeriod=9]
+ * @returns {{ macdLine: Array<number|null>, signalLine: Array<number|null>, histogram: Array<number|null> }}
+ */
+function calculateRollingMACD(closePrices, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
+  const n = Array.isArray(closePrices) ? closePrices.length : 0;
+  const macdLine = new Array(n).fill(null);
+  const signalLine = new Array(n).fill(null);
+  const histogram = new Array(n).fill(null);
+  if (n < slowPeriod + signalPeriod) {
+    return { macdLine, signalLine, histogram };
+  }
+
+  const fastEma = calculateEMA(closePrices, fastPeriod);
+  const slowEma = calculateEMA(closePrices, slowPeriod);
+  const validMacd = [];
+  const validIndices = [];
+
+  for (let i = 0; i < n; i++) {
+    if (fastEma[i] !== null && slowEma[i] !== null) {
+      const m = fastEma[i] - slowEma[i];
+      macdLine[i] = Number(m.toFixed(4));
+      validMacd.push(m);
+      validIndices.push(i);
+    }
+  }
+
+  const sigEma = calculateEMA(validMacd, signalPeriod);
+  for (let j = 0; j < validIndices.length; j++) {
+    if (sigEma[j] !== null) {
+      const idx = validIndices[j];
+      signalLine[idx] = Number(sigEma[j].toFixed(4));
+      histogram[idx] = Number((validMacd[j] - sigEma[j]).toFixed(4));
+    }
+  }
+
+  return { macdLine, signalLine, histogram };
+}
+
+/**
+ * Computes rolling Bollinger Bands series.
+ *
+ * @param {Array<number>} closePrices - Chronological closing prices.
+ * @param {number} [period=20]
+ * @param {number} [multiplier=2]
+ * @returns {Array<{ middle: number, upper: number, lower: number } | null>}
+ */
+function calculateRollingBollingerBands(closePrices, period = 20, multiplier = 2) {
+  if (!Array.isArray(closePrices) || closePrices.length === 0) return [];
+  const out = new Array(closePrices.length).fill(null);
+
+  for (let i = period - 1; i < closePrices.length; i++) {
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      sum += Number(closePrices[j]) || 0;
+    }
+    const mean = sum / period;
+    let sqSum = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      sqSum += Math.pow((Number(closePrices[j]) || 0) - mean, 2);
+    }
+    const stdDev = Math.sqrt(sqSum / period);
+    out[i] = {
+      middle: Number(mean.toFixed(4)),
+      upper: Number((mean + multiplier * stdDev).toFixed(4)),
+      lower: Number((mean - multiplier * stdDev).toFixed(4)),
+    };
+  }
+
+  return out;
+}
+
+/**
+ * Computes rolling Wilder Average True Range (ATR) series.
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [period=14]
+ * @returns {Array<number|null>}
+ */
+function calculateRollingATR(candles, period = 14) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  if (candles.length < period + 1) return out;
+
+  const trs = [0];
+  for (let i = 1; i < candles.length; i++) {
+    const high = Number(candles[i].high ?? candles[i][2] ?? 0);
+    const low = Number(candles[i].low ?? candles[i][3] ?? 0);
+    const prevClose = Number(candles[i - 1].close ?? candles[i - 1][4] ?? 0);
+    trs.push(Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose)));
+  }
+
+  let atr = 0;
+  for (let i = 1; i <= period; i++) {
+    atr += trs[i];
+  }
+  atr /= period;
+  out[period] = Number(atr.toFixed(4));
+
+  for (let i = period + 1; i < candles.length; i++) {
+    atr = (atr * (period - 1) + trs[i]) / period;
+    out[i] = Number(atr.toFixed(4));
+  }
+
+  return out;
+}
+
+/**
+ * Computes rolling SuperTrend series (`#12 SuperTrend + 150 EMA` / `#42 Breakout Zone`).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [atrPeriod=10]
+ * @param {number} [multiplier=3.0]
+ * @returns {Array<{ value: number, direction: 'UP'|'DOWN' } | null>}
+ */
+function calculateRollingSuperTrend(candles, atrPeriod = 10, multiplier = 3.0) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  const atrSeries = calculateRollingATR(candles, atrPeriod);
+
+  let prevFinalUpper = null;
+  let prevFinalLower = null;
+  let prevDirection = 'UP';
+
+  for (let i = 0; i < candles.length; i++) {
+    const atr = atrSeries[i];
+    if (atr === null) continue;
+
+    const high = Number(candles[i].high ?? candles[i][2] ?? 0);
+    const low = Number(candles[i].low ?? candles[i][3] ?? 0);
+    const close = Number(candles[i].close ?? candles[i][4] ?? 0);
+    const prevClose = i > 0 ? Number(candles[i - 1].close ?? candles[i - 1][4] ?? close) : close;
+
+    const hl2 = (high + low) / 2;
+    const basicUpper = hl2 + multiplier * atr;
+    const basicLower = hl2 - multiplier * atr;
+
+    const finalUpper =
+      prevFinalUpper === null || basicUpper < prevFinalUpper || prevClose > prevFinalUpper
+        ? basicUpper
+        : prevFinalUpper;
+    const finalLower =
+      prevFinalLower === null || basicLower > prevFinalLower || prevClose < prevFinalLower
+        ? basicLower
+        : prevFinalLower;
+
+    let direction = prevDirection;
+    if (prevDirection === 'UP' && close < finalLower) {
+      direction = 'DOWN';
+    } else if (prevDirection === 'DOWN' && close > finalUpper) {
+      direction = 'UP';
+    }
+
+    const value = direction === 'UP' ? finalLower : finalUpper;
+    out[i] = {
+      value: Number(value.toFixed(4)),
+      direction,
+    };
+
+    prevFinalUpper = finalUpper;
+    prevFinalLower = finalLower;
+    prevDirection = direction;
+  }
+
+  return out;
+}
+
+/**
+ * Computes rolling Average Directional Index (ADX) series (`#14 BB + RSI + ADX`).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [period=14]
+ * @returns {Array<number|null>}
+ */
+function calculateRollingADX(candles, period = 14) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  if (candles.length < period * 2 + 1) return out;
+
+  const trList = [0];
+  const plusDmList = [0];
+  const minusDmList = [0];
+
+  for (let i = 1; i < candles.length; i++) {
+    const high = Number(candles[i].high ?? candles[i][2] ?? 0);
+    const low = Number(candles[i].low ?? candles[i][3] ?? 0);
+    const prevHigh = Number(candles[i - 1].high ?? candles[i - 1][2] ?? 0);
+    const prevLow = Number(candles[i - 1].low ?? candles[i - 1][3] ?? 0);
+    const prevClose = Number(candles[i - 1].close ?? candles[i - 1][4] ?? 0);
+
+    const tr = Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
+    const upMove = high - prevHigh;
+    const downMove = prevLow - low;
+
+    trList.push(tr);
+    plusDmList.push(upMove > downMove && upMove > 0 ? upMove : 0);
+    minusDmList.push(downMove > upMove && downMove > 0 ? downMove : 0);
+  }
+
+  let smoothTr = 0;
+  let smoothPlusDm = 0;
+  let smoothMinusDm = 0;
+  for (let i = 1; i <= period; i++) {
+    smoothTr += trList[i];
+    smoothPlusDm += plusDmList[i];
+    smoothMinusDm += minusDmList[i];
+  }
+
+  const dxValues = [];
+  for (let i = period; i < candles.length; i++) {
+    if (i > period) {
+      smoothTr = smoothTr - smoothTr / period + trList[i];
+      smoothPlusDm = smoothPlusDm - smoothPlusDm / period + plusDmList[i];
+      smoothMinusDm = smoothMinusDm - smoothMinusDm / period + minusDmList[i];
+    }
+
+    const plusDi = smoothTr > 0 ? (100 * smoothPlusDm) / smoothTr : 0;
+    const minusDi = smoothTr > 0 ? (100 * smoothMinusDm) / smoothTr : 0;
+    const diSum = plusDi + minusDi;
+    const dx = diSum > 0 ? (100 * Math.abs(plusDi - minusDi)) / diSum : 0;
+    dxValues.push({ idx: i, dx });
+  }
+
+  if (dxValues.length < period) return out;
+  let adx = 0;
+  for (let j = 0; j < period; j++) {
+    adx += dxValues[j].dx;
+  }
+  adx /= period;
+  out[dxValues[period - 1].idx] = Number(adx.toFixed(2));
+
+  for (let j = period; j < dxValues.length; j++) {
+    adx = (adx * (period - 1) + dxValues[j].dx) / period;
+    out[dxValues[j].idx] = Number(adx.toFixed(2));
+  }
+
+  return out;
+}
+
+/**
+ * Computes rolling Commodity Channel Index (CCI) series.
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [period=20]
+ * @returns {Array<number|null>}
+ */
+function calculateRollingCCI(candles, period = 20) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  const tps = candles.map((c) => {
+    const high = Number(c.high ?? c[2] ?? 0);
+    const low = Number(c.low ?? c[3] ?? 0);
+    const close = Number(c.close ?? c[4] ?? 0);
+    return (high + low + close) / 3;
+  });
+
+  for (let i = period - 1; i < tps.length; i++) {
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) sum += tps[j];
+    const smaTp = sum / period;
+    let meanDev = 0;
+    for (let j = i - period + 1; j <= i; j++) meanDev += Math.abs(tps[j] - smaTp);
+    meanDev /= period;
+    out[i] = meanDev > 0 ? Number(((tps[i] - smaTp) / (0.015 * meanDev)).toFixed(2)) : 0;
+  }
+  return out;
+}
+
+/**
+ * Computes rolling RSIOMA (RSI of an EMA-smoothed close series).
+ *
+ * @param {Array<number>} closePrices
+ * @param {number} [emaPeriod=14]
+ * @param {number} [rsiPeriod=14]
+ * @returns {Array<number|null>}
+ */
+function calculateRollingRSIOMA(closePrices, emaPeriod = 14, rsiPeriod = 14) {
+  if (!Array.isArray(closePrices) || closePrices.length === 0) return [];
+  const ema = calculateEMA(closePrices, emaPeriod);
+  const cleanEma = ema.map((v, idx) => (v !== null ? v : closePrices[idx]));
+  const rsiOfEma = calculateRollingRSI(cleanEma, rsiPeriod);
+  for (let i = 0; i < Math.min(emaPeriod, rsiOfEma.length); i++) {
+    rsiOfEma[i] = null;
+  }
+  return rsiOfEma;
+}
+
+/**
+ * Computes rolling Stochastic Oscillator (%K, %D).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [kPeriod=14]
+ * @param {number} [dPeriod=3]
+ * @returns {Array<{ k: number, d: number } | null>}
+ */
+function calculateRollingStochastic(candles, kPeriod = 14, dPeriod = 3) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const kSeries = new Array(candles.length).fill(null);
+  const out = new Array(candles.length).fill(null);
+
+  for (let i = kPeriod - 1; i < candles.length; i++) {
+    let highest = -Infinity;
+    let lowest = Infinity;
+    for (let j = i - kPeriod + 1; j <= i; j++) {
+      const high = Number(candles[j].high ?? candles[j][2] ?? 0);
+      const low = Number(candles[j].low ?? candles[j][3] ?? 0);
+      if (high > highest) highest = high;
+      if (low < lowest) lowest = low;
+    }
+    const close = Number(candles[i].close ?? candles[i][4] ?? 0);
+    const range = highest - lowest;
+    kSeries[i] = range > 0 ? ((close - lowest) / range) * 100 : 50;
+  }
+
+  for (let i = kPeriod - 1 + dPeriod - 1; i < candles.length; i++) {
+    let sum = 0;
+    for (let j = i - dPeriod + 1; j <= i; j++) sum += kSeries[j] ?? 50;
+    out[i] = {
+      k: Number((kSeries[i] ?? 50).toFixed(2)),
+      d: Number((sum / dPeriod).toFixed(2)),
+    };
+  }
+  return out;
+}
+
+/**
+ * Computes rolling Stochastic RSI (0-100).
+ *
+ * @param {Array<number>} closePrices
+ * @param {number} [rsiPeriod=14]
+ * @param {number} [stochPeriod=14]
+ * @returns {Array<number|null>}
+ */
+function calculateRollingStochRSI(closePrices, rsiPeriod = 14, stochPeriod = 14) {
+  const rsi = calculateRollingRSI(closePrices, rsiPeriod);
+  const out = new Array(closePrices.length).fill(null);
+  for (let i = rsiPeriod + stochPeriod - 1; i < rsi.length; i++) {
+    let minR = Infinity;
+    let maxR = -Infinity;
+    for (let j = i - stochPeriod + 1; j <= i; j++) {
+      const val = rsi[j];
+      if (val === null) continue;
+      if (val < minR) minR = val;
+      if (val > maxR) maxR = val;
+    }
+    if (maxR > minR && rsi[i] !== null) {
+      out[i] = Number((((rsi[i] - minR) / (maxR - minR)) * 100).toFixed(2));
+    } else if (rsi[i] !== null) {
+      out[i] = 50;
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes rolling Parabolic SAR (PSAR) series.
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [step=0.02]
+ * @param {number} [maxStep=0.2]
+ * @returns {Array<{ sar: number, trend: 'UP'|'DOWN' } | null>}
+ */
+function calculateRollingPSAR(candles, step = 0.02, maxStep = 0.2) {
+  if (!Array.isArray(candles) || candles.length < 2) return [];
+  const out = new Array(candles.length).fill(null);
+
+  let isUp = Number(candles[1].close ?? candles[1][4] ?? 0) >= Number(candles[0].close ?? candles[0][4] ?? 0);
+  let af = step;
+  let ep = isUp ? Number(candles[0].high ?? candles[0][2] ?? 0) : Number(candles[0].low ?? candles[0][3] ?? 0);
+  let sar = isUp ? Number(candles[0].low ?? candles[0][3] ?? 0) : Number(candles[0].high ?? candles[0][2] ?? 0);
+
+  out[0] = { sar: Number(sar.toFixed(4)), trend: isUp ? "UP" : "DOWN" };
+
+  for (let i = 1; i < candles.length; i++) {
+    const high = Number(candles[i].high ?? candles[i][2] ?? 0);
+    const low = Number(candles[i].low ?? candles[i][3] ?? 0);
+    const prevLow = Number(candles[i - 1].low ?? candles[i - 1][3] ?? low);
+    const prevHigh = Number(candles[i - 1].high ?? candles[i - 1][2] ?? high);
+
+    sar = sar + af * (ep - sar);
+
+    if (isUp) {
+      sar = Math.min(sar, prevLow, low);
+      if (low < sar) {
+        isUp = false;
+        sar = ep;
+        ep = low;
+        af = step;
+      } else if (high > ep) {
+        ep = high;
+        af = Math.min(maxStep, af + step);
+      }
+    } else {
+      sar = Math.max(sar, prevHigh, high);
+      if (high > sar) {
+        isUp = true;
+        sar = ep;
+        ep = high;
+        af = step;
+      } else if (low < ep) {
+        ep = low;
+        af = Math.min(maxStep, af + step);
+      }
+    }
+
+    out[i] = { sar: Number(sar.toFixed(4)), trend: isUp ? "UP" : "DOWN" };
+  }
+
+  return out;
+}
+
+/**
+ * Computes rolling Keltner Channels (EMA +/- ATR * multiplier).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [emaPeriod=20]
+ * @param {number} [atrPeriod=10]
+ * @param {number} [multiplier=2.0]
+ * @returns {Array<{ middle: number, upper: number, lower: number } | null>}
+ */
+function calculateRollingKeltnerChannels(candles, emaPeriod = 20, atrPeriod = 10, multiplier = 2.0) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const closes = candles.map((c) => Number(c.close ?? c[4] ?? 0));
+  const ema = calculateEMA(closes, emaPeriod);
+  const atr = calculateRollingATR(candles, atrPeriod);
+  const out = new Array(candles.length).fill(null);
+
+  for (let i = 0; i < candles.length; i++) {
+    if (ema[i] !== null && atr[i] !== null) {
+      out[i] = {
+        middle: Number(ema[i].toFixed(4)),
+        upper: Number((ema[i] + multiplier * atr[i]).toFixed(4)),
+        lower: Number((ema[i] - multiplier * atr[i]).toFixed(4)),
+      };
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes rolling Guppy Multiple Moving Averages (GMMA: Fast 3-15 average vs Slow 30-60 average).
+ *
+ * @param {Array<number>} closePrices
+ * @returns {Array<{ fastAvg: number, slowAvg: number, bullishRibbon: boolean } | null>}
+ */
+function calculateRollingGMMA(closePrices) {
+  if (!Array.isArray(closePrices) || closePrices.length === 0) return [];
+  const fastPeriods = [3, 5, 8, 10, 12, 15];
+  const slowPeriods = [30, 35, 40, 45, 50, 60];
+  const fastEmas = fastPeriods.map((p) => calculateEMA(closePrices, p));
+  const slowEmas = slowPeriods.map((p) => calculateEMA(closePrices, Math.min(p, Math.max(10, closePrices.length - 2))));
+
+  const out = new Array(closePrices.length).fill(null);
+  for (let i = 0; i < closePrices.length; i++) {
+    if (fastEmas.some((arr) => arr[i] === null) || slowEmas.some((arr) => arr[i] === null)) {
+      continue;
+    }
+    const fastAvg = fastEmas.reduce((acc, arr) => acc + arr[i], 0) / fastEmas.length;
+    const slowAvg = slowEmas.reduce((acc, arr) => acc + arr[i], 0) / slowEmas.length;
+    out[i] = {
+      fastAvg: Number(fastAvg.toFixed(4)),
+      slowAvg: Number(slowAvg.toFixed(4)),
+      bullishRibbon: fastAvg > slowAvg,
+    };
+  }
+  return out;
+}
+
+/**
+ * Detects Bullish and Bearish Engulfing candlestick patterns.
+ *
+ * @param {Array<{ open: number, close: number }>} candles
+ * @returns {Array<'BULLISH_ENGULFING'|'BEARISH_ENGULFING'|null>}
+ */
+function detectEngulfingPatterns(candles) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  for (let i = 1; i < candles.length; i++) {
+    const prevOpen = Number(candles[i - 1].open ?? candles[i - 1][1] ?? 0);
+    const prevClose = Number(candles[i - 1].close ?? candles[i - 1][4] ?? 0);
+    const open = Number(candles[i].open ?? candles[i][1] ?? 0);
+    const close = Number(candles[i].close ?? candles[i][4] ?? 0);
+
+    const prevRed = prevClose < prevOpen;
+    const prevGreen = prevClose > prevOpen;
+    const currGreen = close > open;
+    const currRed = close < open;
+
+    if (prevRed && currGreen && open <= prevClose && close >= prevOpen) {
+      out[i] = "BULLISH_ENGULFING";
+    } else if (prevGreen && currRed && open >= prevClose && close <= prevOpen) {
+      out[i] = "BEARISH_ENGULFING";
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes rolling QFL Base support levels and crack percentage below base (`#43 QFL 3C Scalper`).
+ *
+ * @param {Array<{ low: number, close: number }>} candles
+ * @param {number} [lookback=20]
+ * @returns {Array<{ baseLevel: number, crackPct: number } | null>}
+ */
+function calculateRollingQFLBases(candles, lookback = 20) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  for (let i = lookback; i < candles.length; i++) {
+    let baseLevel = Infinity;
+    for (let j = i - lookback; j < i; j++) {
+      const low = Number(candles[j].low ?? candles[j][3] ?? 0);
+      if (low > 0 && low < baseLevel) baseLevel = low;
+    }
+    const close = Number(candles[i].close ?? candles[i][4] ?? 0);
+    const crackPct = baseLevel > 0 && baseLevel < Infinity ? ((baseLevel - close) / baseLevel) * 100 : 0;
+    out[i] = {
+      baseLevel: Number(baseLevel.toFixed(4)),
+      crackPct: Number(crackPct.toFixed(2)),
+    };
+  }
+  return out;
+}
+
+/**
+ * Computes Classic Pivot Points (P, R1, S1) from the previous bar (`#29`, `#30`, `#31`).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @returns {Array<{ pivot: number, r1: number, s1: number } | null>}
+ */
+function calculateRollingPivotPoints(candles) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  for (let i = 1; i < candles.length; i++) {
+    const prevHigh = Number(candles[i - 1].high ?? candles[i - 1][2] ?? 0);
+    const prevLow = Number(candles[i - 1].low ?? candles[i - 1][3] ?? 0);
+    const prevClose = Number(candles[i - 1].close ?? candles[i - 1][4] ?? 0);
+    const pivot = (prevHigh + prevLow + prevClose) / 3;
+    const r1 = 2 * pivot - prevLow;
+    const s1 = 2 * pivot - prevHigh;
+    out[i] = {
+      pivot: Number(pivot.toFixed(4)),
+      r1: Number(r1.toFixed(4)),
+      s1: Number(s1.toFixed(4)),
+    };
+  }
+  return out;
+}
+
+/**
+ * Computes Awesome Oscillator (`SMA(5) - SMA(34)` of median price `(H+L)/2`) (`#10 Neptune`).
+ *
+ * @param {Array<{ high: number, low: number }>} candles
+ * @returns {Array<number|null>}
+ */
+function calculateRollingAwesomeOscillator(candles) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const medians = candles.map((c) => {
+    const h = Number(c.high ?? c[2] ?? 0);
+    const l = Number(c.low ?? c[3] ?? 0);
+    return (h + l) / 2;
+  });
+  const sma5 = calculateRollingSMA(medians, 5);
+  const sma34 = calculateRollingSMA(medians, Math.min(34, Math.max(10, medians.length - 2)));
+  return medians.map((_, i) =>
+    sma5[i] !== null && sma34[i] !== null ? Number((sma5[i] - sma34[i]).toFixed(4)) : null
+  );
+}
+
+/**
+ * Computes Least Squares Moving Average (LSMA) via linear regression endpoint (`#22`).
+ *
+ * @param {Array<number>} closePrices
+ * @param {number} [period=25]
+ * @returns {Array<number|null>}
+ */
+function calculateRollingLSMA(closePrices, period = 25) {
+  if (!Array.isArray(closePrices) || closePrices.length === 0) return [];
+  const out = new Array(closePrices.length).fill(null);
+  const p = Math.min(period, Math.max(5, closePrices.length - 1));
+
+  for (let i = p - 1; i < closePrices.length; i++) {
+    let sumX = 0;
+    let sumY = 0;
+    let sumXY = 0;
+    let sumXX = 0;
+    for (let k = 0; k < p; k++) {
+      const y = Number(closePrices[i - p + 1 + k]) || 0;
+      sumX += k;
+      sumY += y;
+      sumXY += k * y;
+      sumXX += k * k;
+    }
+    const denom = p * sumXX - sumX * sumX;
+    const slope = denom !== 0 ? (p * sumXY - sumX * sumY) / denom : 0;
+    const intercept = (sumY - slope * sumX) / p;
+    out[i] = Number((intercept + slope * (p - 1)).toFixed(4));
+  }
+  return out;
+}
+
+/**
+ * Computes Gann HiLo Activator (`#22 Extreme Scalping Modified`).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [period=10]
+ * @returns {Array<{ value: number, trend: 'UP'|'DOWN' } | null>}
+ */
+function calculateRollingGannHiLo(candles, period = 10) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const highs = candles.map((c) => Number(c.high ?? c[2] ?? 0));
+  const lows = candles.map((c) => Number(c.low ?? c[3] ?? 0));
+  const smaHigh = calculateRollingSMA(highs, period);
+  const smaLow = calculateRollingSMA(lows, period);
+  const out = new Array(candles.length).fill(null);
+
+  let trend = "UP";
+  for (let i = 1; i < candles.length; i++) {
+    if (smaHigh[i - 1] === null || smaLow[i - 1] === null) continue;
+    const close = Number(candles[i].close ?? candles[i][4] ?? 0);
+    if (close > smaHigh[i - 1]) trend = "UP";
+    else if (close < smaLow[i - 1]) trend = "DOWN";
+    out[i] = {
+      value: Number((trend === "UP" ? smaLow[i] ?? close : smaHigh[i] ?? close).toFixed(4)),
+      trend,
+    };
+  }
+  return out;
+}
+
+/**
+ * Computes Williams %R oscillator (-100 to 0) (`#30 Williams Trade Modified`).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [period=14]
+ * @returns {Array<number|null>}
+ */
+function calculateRollingWilliamsR(candles, period = 14) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  for (let i = period - 1; i < candles.length; i++) {
+    let hh = -Infinity;
+    let ll = Infinity;
+    for (let j = i - period + 1; j <= i; j++) {
+      const h = Number(candles[j].high ?? candles[j][2] ?? 0);
+      const l = Number(candles[j].low ?? candles[j][3] ?? 0);
+      if (h > hh) hh = h;
+      if (l < ll) ll = l;
+    }
+    const close = Number(candles[i].close ?? candles[i][4] ?? 0);
+    out[i] = hh > ll ? Number((((hh - close) / (hh - ll)) * -100).toFixed(2)) : -50;
+  }
+  return out;
+}
+
+/**
+ * Detects Tom Demark-style swing high/low trendline breakouts (`#38 Tom Demark FX System`).
+ *
+ * @param {Array<{ high: number, low: number, close: number }>} candles
+ * @param {number} [lookback=5]
+ * @returns {Array<{ bullBreak: boolean, bearBreak: boolean } | null>}
+ */
+function calculateRollingTomDemarkBreak(candles, lookback = 5) {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  const out = new Array(candles.length).fill(null);
+  for (let i = lookback; i < candles.length; i++) {
+    let swingHigh = -Infinity;
+    let swingLow = Infinity;
+    for (let j = i - lookback; j < i; j++) {
+      const h = Number(candles[j].high ?? candles[j][2] ?? 0);
+      const l = Number(candles[j].low ?? candles[j][3] ?? 0);
+      if (h > swingHigh) swingHigh = h;
+      if (l < swingLow) swingLow = l;
+    }
+    const close = Number(candles[i].close ?? candles[i][4] ?? 0);
+    out[i] = {
+      bullBreak: close > swingHigh,
+      bearBreak: close < swingLow,
+    };
+  }
+  return out;
+}
+
 module.exports = {
   calculateRSI,
   calculateSMA,
@@ -523,4 +1274,26 @@ module.exports = {
   evaluateSMACross,
   evaluateVolumeSpike,
   computeIndicatorsFromCandles,
+  calculateRollingSMA,
+  calculateRollingRSI,
+  calculateRollingMACD,
+  calculateRollingBollingerBands,
+  calculateRollingATR,
+  calculateRollingSuperTrend,
+  calculateRollingADX,
+  calculateRollingCCI,
+  calculateRollingRSIOMA,
+  calculateRollingStochastic,
+  calculateRollingStochRSI,
+  calculateRollingPSAR,
+  calculateRollingKeltnerChannels,
+  calculateRollingGMMA,
+  detectEngulfingPatterns,
+  calculateRollingQFLBases,
+  calculateRollingPivotPoints,
+  calculateRollingAwesomeOscillator,
+  calculateRollingLSMA,
+  calculateRollingGannHiLo,
+  calculateRollingWilliamsR,
+  calculateRollingTomDemarkBreak,
 };
