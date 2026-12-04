@@ -322,6 +322,12 @@ export default function BacktestPage() {
             >
               📥 Export Gunbot JSON
             </button>
+            <Link
+              href="/strategy"
+              className="btn btn-sm btn-outline-primary fw-semibold text-decoration-none"
+            >
+              ⚙️ Strategy Editor
+            </Link>
             <Link href="/" className="btn btn-sm btn-outline-secondary text-decoration-none">
               ← Back to Dashboard
             </Link>

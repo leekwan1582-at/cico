@@ -227,3 +227,78 @@ In `react_crypto_alerts/client/`:
   }
 }
 ```
+
+---
+
+## 7. Copy-Ready Text Prompt for `/strategy` Implementation
+
+Use the following self-contained prompt to scaffold and implement the full-stack `/strategy` single-resource CRUD feature in `react_crypto_alerts`:
+
+```markdown
+### Prompt: Implement the `/strategy` Single-Resource CRUD API & React SPA Page for `react_crypto_alerts`
+
+You are implementing the **`/strategy` Single-Resource Strategy CRUD** feature for `react_crypto_alerts` (`server/` + `client/`) on branch `feat/strategy-crud-endpoint`, strictly following `AGENTS.md` and `server/docs/strategy_crud_endpoint_proposal.md`.
+
+#### 1. Database Migration (`react_crypto_alerts/server/sql/`)
+- Create `sql/017_alter_trading_strategies_crud.sql` and update `sql/schema.sql` so `trading_strategies.timeframe` supports `ENUM('15m', '1h', '4h', '1d', '1w')` and includes `updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`.
+
+#### 2. Backend Service & REST API (`react_crypto_alerts/server/`)
+- Add `strategyService.js` (or helper methods in `backtestService.js`) to validate:
+  - `name` (trimmed string, 3–100 chars)
+  - `strategy_code` (must exist in `backtestService.STRATEGIES_CATALOG` — 40 Gunbot Quant codes)
+  - `timeframe` (`15m` | `1h` | `4h` | `1d` | `1w`)
+  - `CUSTOM_RULE_DSL` sanitization (`entry_rule` / `exit_rule` <= 255 chars, whitelisted tokens `[a-zA-Z0-9_.\s<>=&|!-]+`)
+- Mount REST endpoints in `routes/alertRoutes.js` protected by `requireAuth` and IDOR ownership (`AND user_id = ?`):
+  - `GET /api/strategy` (list with optional `strategy_code`, `timeframe`, `search` filters)
+  - `GET /api/strategy/:id` (read single strategy)
+  - `POST /api/strategy` (create single strategy, handling `is_default` atomically)
+  - `PUT /api/strategy/:id` (full update)
+  - `PATCH /api/strategy/:id` (partial update, merging incoming `params` with existing `params_json`)
+  - `DELETE /api/strategy/:id` (delete single strategy)
+- Add unit & route integration tests in `server/test/strategy_crud.test.js` (`node:test`).
+
+#### 3. Frontend API, State & UI (`react_crypto_alerts/client/`)
+- Add `fetchStrategyById`, `createStrategy`, `updateStrategy`, `patchStrategy`, `deleteStrategy` in `src/api/cryptoAlertsApi.js`.
+- Create `src/pages/StrategyPage.jsx`:
+  - Wouter routes `<Route path="/strategy" component={StrategyPage} />` and `<Route path="/strategy/:id" component={StrategyPage} />` in `App.jsx`.
+  - Add `⚙️ Strategies` / `Strategy Editor` link from `BacktestPage.jsx` (and `Navbar.jsx` if desired).
+  - Left column: Saved Strategies List (`savedStrategiesAtom`) with search/filter, `is_default` badge, Edit, Duplicate, and Delete (with SweetAlert2 confirmation).
+  - Right column: `<Formik>` + `<Yup>` Single-Strategy Editor supporting all 40 Gunbot Quant `<optgroup>` strategies, dynamic parameter fields (including `CUSTOM_RULE_DSL` text rules), **"⭐ Set as Default"** switch, **"🧪 Test in Backtest Lab"** (sets `activeBacktestConfigAtom` and navigates to `/backtest`), and **"📥 Export Gunbot JSON"**.
+- Add component tests in `client/src/tests/StrategyPage.test.jsx` (Vitest + `@testing-library/react`).
+
+#### 4. OpenAPI 3.0 & Verification
+- Add `/api/strategy` and `/api/strategy/{id}` paths to `server/docs/openapi.json`.
+- Verify `cd react_crypto_alerts/server && npm test` and `cd react_crypto_alerts/client && npm run lint && npm run test:run && npm run build`.
+```
+
+---
+
+## 8. Phased Implementation Plan
+
+### Phase 1: Database Migration, Validation Layer & `/api/strategy` Backend CRUD
+1. **Migration (`sql/017_alter_trading_strategies_crud.sql` & `sql/schema.sql`)**:
+   - Extend `trading_strategies.timeframe` to include `'15m'` and add `updated_at`.
+2. **Validation & Persistence (`routes/alertRoutes.js`)**:
+   - Implement `GET /api/strategy`, `GET /api/strategy/:id`, `POST /api/strategy`, `PUT /api/strategy/:id`, `PATCH /api/strategy/:id`, and `DELETE /api/strategy/:id`.
+   - Enforce `requireAuth`, IDOR ownership (`WHERE id = ? AND user_id = ?`), `STRATEGIES_CATALOG` code validation, `CUSTOM_RULE_DSL` token sanitization, and atomic `is_default` switching.
+3. **Backend Tests (`server/test/strategy_crud.test.js`)**:
+   - Test all 6 HTTP methods, validation rejections (`400`), IDOR isolation (`404` when accessing another user's strategy), and `PATCH` parameter merging.
+
+### Phase 2: React SPA `/strategy` & `/strategy/:id` Single-Strategy CRUD UI
+1. **API Helpers (`client/src/api/cryptoAlertsApi.js`)**:
+   - Add `fetchStrategies`, `fetchStrategyById`, `createStrategy`, `updateStrategy`, `patchStrategy`, and `deleteStrategy`.
+2. **Single-Strategy Editor Page (`client/src/pages/StrategyPage.jsx`)**:
+   - Build split-view layout: Saved Strategies List (with Search, Default badge, Edit/Delete) + Formik/Yup Single-Strategy Form (all 40 Gunbot Quant strategies, dynamic parameter inputs, `CUSTOM_RULE_DSL` rule editor).
+   - Add 1-click handoffs: **"🧪 Test in Backtest Lab"** (`setActiveBacktestConfig` -> `/backtest`) and **"📥 Export Gunbot JSON"**.
+3. **Routing & Navigation (`App.jsx`, `BacktestPage.jsx`)**:
+   - Register `/strategy` and `/strategy/:id` routes in `App.jsx` and link from `BacktestPage.jsx`.
+4. **Frontend Tests (`client/src/tests/StrategyPage.test.jsx`)**:
+   - Test creating, editing (`PUT`), setting default (`PATCH`), deleting (`DELETE`), and launching a strategy in `/backtest`.
+
+### Phase 3: OpenAPI 3.0 Documentation & End-to-End Verification
+1. **OpenAPI Spec (`server/docs/openapi.json`)**:
+   - Document `/api/strategy` and `/api/strategy/{id}` under the `Strategies` tag so `/api-docs` reflects the full CRUD surface.
+2. **Final Verification**:
+   - Run `cd react_crypto_alerts/server && npm test`
+   - Run `cd react_crypto_alerts/client && npm run lint && npm run test:run && npm run build`
+

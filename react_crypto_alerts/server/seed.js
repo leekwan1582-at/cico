@@ -27,6 +27,8 @@ async function seedDatabase() {
     console.log("Connected to MySQL. Starting database seed...");
 
     // Clear existing records in reverse dependency order to respect FK constraints
+    await connection.query("DELETE FROM backtest_runs").catch(() => {});
+    await connection.query("DELETE FROM trading_strategies").catch(() => {});
     await connection.query("DELETE FROM notification_log").catch(() => {});
     await connection.query("DELETE FROM user_notification_preferences").catch(() => {});
     await connection.query("DELETE FROM alert_events").catch(() => {});
@@ -38,6 +40,8 @@ async function seedDatabase() {
     await connection.query("DELETE FROM users");
 
     // Reset AUTO_INCREMENT counters for clean IDs (1, 2, 3...)
+    await connection.query("ALTER TABLE backtest_runs AUTO_INCREMENT = 1").catch(() => {});
+    await connection.query("ALTER TABLE trading_strategies AUTO_INCREMENT = 1").catch(() => {});
     await connection.query("ALTER TABLE notification_log AUTO_INCREMENT = 1").catch(() => {});
     await connection.query("ALTER TABLE user_notification_preferences AUTO_INCREMENT = 1").catch(() => {});
     await connection.query("ALTER TABLE alert_events AUTO_INCREMENT = 1").catch(() => {});
@@ -147,6 +151,24 @@ async function seedDatabase() {
       console.warn("Notice: notification_log seed skipped:", err.message);
     });
     console.log("Seeded notification_log table.");
+
+    // 4d. Seed Starter Gunbot Quant Trading Strategies for leekwan (user_id = 1)
+    const strategiesSql = `
+      INSERT INTO trading_strategies (user_id, name, strategy_code, timeframe, params_json, is_default) VALUES
+      (1, 'BTC SuperTrend 1D Conservative', 'SUPERTREND_150_EMA', '1d', ?, TRUE),
+      (1, 'ETH SpotGrid Range 4H', 'SPOT_GRID_ADVANCED', '4h', ?, FALSE),
+      (1, 'SOL BB Extreme Scalper 15m', 'BB_EXTREME_SCALP', '15m', ?, FALSE)
+    `;
+    await connection
+      .query(strategiesSql, [
+        JSON.stringify({ atr_period: 10, atr_multiplier: 3.0, ema_filter_period: 150 }),
+        JSON.stringify({ grid_step_pct: 1.8, max_buy_count: 5, dca_multiplier: 1.25 }),
+        JSON.stringify({ bb_period: 20, bb_stddev: 2.2 }),
+      ])
+      .catch((err) => {
+        console.warn("Notice: trading_strategies seed skipped:", err.message);
+      });
+    console.log("Seeded trading_strategies table with Gunbot Quant presets.");
 
     // 5. Seed Baseline Historical OHLCV Candles for all timeframes (1d, 4h, 1h, 1w)
     const candleRows = [];

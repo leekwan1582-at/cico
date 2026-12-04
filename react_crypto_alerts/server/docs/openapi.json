@@ -35,6 +35,10 @@
     {
       "name": "Coin Deep Analysis & Reports",
       "description": "Multi-dimensional coin analysis (technicals, sentiment, 200W SMA macro floor) and exportable reports"
+    },
+    {
+      "name": "Strategies",
+      "description": "Single-resource CRUD operations for Gunbot Quant trading strategies"
     }
   ],
   "components": {
@@ -163,6 +167,47 @@
           "lastUsedAt": { "type": "string", "nullable": true },
           "expiresAt": { "type": "string", "nullable": true },
           "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TradingStrategy": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 1 },
+          "user_id": { "type": "integer", "example": 1 },
+          "name": { "type": "string", "example": "BTC 4H Trend Rider" },
+          "strategy_code": { "type": "string", "example": "STEP_GRID" },
+          "timeframe": {
+            "type": "string",
+            "enum": ["15m", "1h", "4h", "1d", "1w"],
+            "example": "4h"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": { "grid_step_pct": 1.5, "max_grids": 10 }
+          },
+          "is_default": { "type": "boolean", "example": false },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "StrategyInput": {
+        "type": "object",
+        "required": ["name", "strategy_code", "timeframe"],
+        "properties": {
+          "name": { "type": "string", "minLength": 3, "maxLength": 100, "example": "BTC 4H Trend Rider" },
+          "strategy_code": { "type": "string", "example": "STEP_GRID" },
+          "timeframe": {
+            "type": "string",
+            "enum": ["15m", "1h", "4h", "1d", "1w"],
+            "example": "4h"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": { "grid_step_pct": 1.5, "max_grids": 10 }
+          },
+          "is_default": { "type": "boolean", "example": false }
         }
       }
     }
@@ -591,6 +636,208 @@
         "responses": {
           "200": { "description": "Print-styled HTML report" },
           "404": { "description": "Report not found" }
+        }
+      }
+    },
+    "/api/strategy": {
+      "get": {
+        "tags": ["Strategies"],
+        "summary": "List user trading strategies",
+        "description": "Lists saved Gunbot Quant trading strategies owned by the authenticated user with optional filtering.",
+        "security": [{ "CookieAuth": [] }, { "BearerAuth": [] }],
+        "parameters": [
+          { "name": "strategy_code", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Filter by Gunbot Quant strategy code" },
+          { "name": "timeframe", "in": "query", "required": false, "schema": { "type": "string", "enum": ["15m", "1h", "4h", "1d", "1w"] }, "description": "Filter by candlestick timeframe" },
+          { "name": "search", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Case-insensitive name or code search" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Array of user strategies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean", "example": true },
+                    "strategies": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/TradingStrategy" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["Strategies"],
+        "summary": "Create a single trading strategy",
+        "description": "Creates a validated Gunbot Quant strategy preset for the authenticated user. Handles is_default atomically.",
+        "security": [{ "CookieAuth": [] }, { "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StrategyInput" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created strategy object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean", "example": true },
+                    "strategy": { "$ref": "#/components/schemas/TradingStrategy" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Validation error" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/api/strategy/{id}": {
+      "get": {
+        "tags": ["Strategies"],
+        "summary": "Get a single trading strategy by ID",
+        "security": [{ "CookieAuth": [] }, { "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Strategy ID" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Strategy details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean", "example": true },
+                    "strategy": { "$ref": "#/components/schemas/TradingStrategy" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid strategy ID" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Strategy not found" }
+        }
+      },
+      "put": {
+        "tags": ["Strategies"],
+        "summary": "Update a single trading strategy",
+        "description": "Full replacement update of a strategy owned by the authenticated user.",
+        "security": [{ "CookieAuth": [] }, { "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Strategy ID" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StrategyInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated strategy object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean", "example": true },
+                    "strategy": { "$ref": "#/components/schemas/TradingStrategy" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Validation error" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Strategy not found" }
+        }
+      },
+      "patch": {
+        "tags": ["Strategies"],
+        "summary": "Partially update a single trading strategy",
+        "description": "Partial update of a single strategy, merging incoming params with existing params_json.",
+        "security": [{ "CookieAuth": [] }, { "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Strategy ID" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 3, "maxLength": 100 },
+                  "strategy_code": { "type": "string" },
+                  "timeframe": { "type": "string", "enum": ["15m", "1h", "4h", "1d", "1w"] },
+                  "params": { "type": "object", "additionalProperties": true },
+                  "is_default": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated strategy object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean", "example": true },
+                    "strategy": { "$ref": "#/components/schemas/TradingStrategy" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Validation error" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Strategy not found" }
+        }
+      },
+      "delete": {
+        "tags": ["Strategies"],
+        "summary": "Delete a single trading strategy",
+        "security": [{ "CookieAuth": [] }, { "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Strategy ID" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Strategy deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean", "example": true },
+                    "message": { "type": "string", "example": "Strategy #1 deleted successfully." }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid strategy ID" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Strategy not found" }
         }
       }
     }
