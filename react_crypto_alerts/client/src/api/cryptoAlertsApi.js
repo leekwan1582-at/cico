@@ -302,4 +302,38 @@ export async function fetchBacktestHistory() {
   return data;
 }
 
+// ==========================================
+// 9. Single-Resource Strategy CRUD (/api/strategy)
+// ==========================================
+
+export async function fetchStrategies(params = {}) {
+  const { data } = await apiClient.get('/strategy', { params });
+  return data;
+}
+
+export async function fetchStrategyById(strategyId) {
+  const { data } = await apiClient.get(`/strategy/${strategyId}`);
+  return data;
+}
+
+export async function createStrategy(payload) {
+  const { data } = await apiClient.post('/strategy', payload);
+  return data;
+}
+
+export async function updateStrategy(strategyId, payload) {
+  const { data } = await apiClient.put(`/strategy/${strategyId}`, payload);
+  return data;
+}
+
+export async function patchStrategy(strategyId, payload) {
+  const { data } = await apiClient.patch(`/strategy/${strategyId}`, payload);
+  return data;
+}
+
+export async function deleteStrategy(strategyId) {
+  const { data } = await apiClient.delete(`/strategy/${strategyId}`);
+  return data;
+}
+
 export default apiClient;

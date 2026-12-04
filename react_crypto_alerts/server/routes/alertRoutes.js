@@ -20,6 +20,7 @@ const sseService = require("../services/sseService");
 const tokenService = require("../services/tokenService");
 const analysisService = require("../services/analysisService");
 const backtestService = require("../services/backtestService");
+const strategyService = require("../services/strategyService");
 const { requireAuth, requireRole, requireAdmin, requireScope, optionalAuth, sanitizeRedirectUrl } = require("../middleware/authMiddleware");
 
 /**
@@ -3011,8 +3012,135 @@ router.get("/api/strategies/catalog", requireAuth, (req, res) => {
 });
 
 /**
+ * Route: GET /api/strategy
+ * @description Lists saved strategy presets for the authenticated user (supports `?strategy_code=`, `?timeframe=`, `?search=`).
+ */
+router.get("/api/strategy", requireAuth, async (req, res, next) => {
+  try {
+    const strategies = await strategyService.listStrategies(req.user.id, req.query || {});
+    return res.json({ success: true, strategies });
+  } catch (err) {
+    if (err.code === "ER_NO_SUCH_TABLE") {
+      return res.json({ success: true, strategies: [] });
+    }
+    next(err);
+  }
+});
+
+/**
+ * Route: GET /api/strategy/:id
+ * @description Fetches a single strategy owned by the authenticated user.
+ */
+router.get("/api/strategy/:id", requireAuth, async (req, res, next) => {
+  try {
+    const strategyId = parseInt(req.params.id, 10);
+    if (isNaN(strategyId) || strategyId <= 0) {
+      return res.status(400).json({ success: false, error: "Invalid strategy ID" });
+    }
+    const strategy = await strategyService.getStrategyById(req.user.id, strategyId);
+    if (!strategy) {
+      return res.status(404).json({ success: false, error: "Strategy not found" });
+    }
+    return res.json({ success: true, strategy });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Route: POST /api/strategy
+ * @description Creates a single validated Gunbot Quant strategy preset.
+ */
+router.post("/api/strategy", requireAuth, async (req, res, next) => {
+  try {
+    const { valid, errors, cleaned } = strategyService.validateStrategyPayload(req.body || {}, {
+      partial: false,
+    });
+    if (!valid) {
+      return res.status(400).json({ success: false, error: errors.join(" "), errors });
+    }
+    const strategy = await strategyService.createStrategy(req.user.id, cleaned);
+    return res.status(201).json({ success: true, strategy });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Route: PUT /api/strategy/:id
+ * @description Full update of a single strategy owned by the authenticated user.
+ */
+router.put("/api/strategy/:id", requireAuth, async (req, res, next) => {
+  try {
+    const strategyId = parseInt(req.params.id, 10);
+    if (isNaN(strategyId) || strategyId <= 0) {
+      return res.status(400).json({ success: false, error: "Invalid strategy ID" });
+    }
+    const { valid, errors, cleaned } = strategyService.validateStrategyPayload(req.body || {}, {
+      partial: false,
+    });
+    if (!valid) {
+      return res.status(400).json({ success: false, error: errors.join(" "), errors });
+    }
+    const strategy = await strategyService.updateStrategy(req.user.id, strategyId, cleaned);
+    if (!strategy) {
+      return res.status(404).json({ success: false, error: "Strategy not found" });
+    }
+    return res.json({ success: true, strategy });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Route: PATCH /api/strategy/:id
+ * @description Partial update of a single strategy, merging incoming `params`.
+ */
+router.patch("/api/strategy/:id", requireAuth, async (req, res, next) => {
+  try {
+    const strategyId = parseInt(req.params.id, 10);
+    if (isNaN(strategyId) || strategyId <= 0) {
+      return res.status(400).json({ success: false, error: "Invalid strategy ID" });
+    }
+    const { valid, errors, cleaned } = strategyService.validateStrategyPayload(req.body || {}, {
+      partial: true,
+    });
+    if (!valid) {
+      return res.status(400).json({ success: false, error: errors.join(" "), errors });
+    }
+    const strategy = await strategyService.patchStrategy(req.user.id, strategyId, cleaned);
+    if (!strategy) {
+      return res.status(404).json({ success: false, error: "Strategy not found" });
+    }
+    return res.json({ success: true, strategy });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Route: DELETE /api/strategy/:id
+ * @description Deletes a single strategy owned by the authenticated user (IDOR safe).
+ */
+router.delete("/api/strategy/:id", requireAuth, async (req, res, next) => {
+  try {
+    const strategyId = parseInt(req.params.id, 10);
+    if (isNaN(strategyId) || strategyId <= 0) {
+      return res.status(400).json({ success: false, error: "Invalid strategy ID" });
+    }
+    const deleted = await strategyService.deleteStrategy(req.user.id, strategyId);
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: "Strategy not found" });
+    }
+    return res.json({ success: true, message: `Strategy #${strategyId} deleted successfully.` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * Route: GET /api/strategies
- * @description Lists saved strategy presets for the authenticated user.
+ * @description Lists saved strategy presets for the authenticated user (collection alias).
  */
 router.get("/api/strategies", requireAuth, async (req, res, next) => {
   try {

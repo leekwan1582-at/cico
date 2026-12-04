@@ -187,10 +187,11 @@ CREATE TABLE IF NOT EXISTS trading_strategies (
     user_id INT UNSIGNED NOT NULL,
     name VARCHAR(100) NOT NULL,
     strategy_code VARCHAR(50) NOT NULL,
-    timeframe ENUM('1h', '4h', '1d', '1w') NOT NULL DEFAULT '1d',
+    timeframe ENUM('15m', '1h', '4h', '1d', '1w') NOT NULL DEFAULT '1d',
     params_json LONGTEXT NOT NULL,
     is_default BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_strategies_user (user_id, created_at DESC),
     CONSTRAINT fk_strategies_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
